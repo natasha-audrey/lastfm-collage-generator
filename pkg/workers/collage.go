@@ -1,7 +1,6 @@
 package workers
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -175,21 +174,11 @@ func addTextContext(ctx context.Context, album model.Album, labels []string, bod
 	if err := outFile.Close(); err != nil {
 		return "", err
 	}
-	outFile, err = os.Create(album.LocalImage + ".png")
-	if err != nil {
+	name := album.LocalImage + ".png"
+	if err := saveCollage(name, rgba); err != nil {
 		return "", err
 	}
-
-	b := bufio.NewWriter(outFile)
-	err = png.Encode(b, rgba)
-	if err != nil {
-		return "", err
-	}
-	err = b.Flush()
-	if err != nil {
-		return "", err
-	}
-	return album.LocalImage + ".png", nil
+	return name, nil
 }
 
 func loadAlbumImage(album model.Album) (image.Image, error) {
@@ -203,11 +192,7 @@ func loadAlbumImage(album model.Album) (image.Image, error) {
 	}
 	defer file.Close()
 
-	img, err := png.Decode(file)
-	if err != nil {
-		return nil, err
-	}
-	return img, nil
+	return png.Decode(file)
 }
 
 func saveCollage(name string, img image.Image) error {

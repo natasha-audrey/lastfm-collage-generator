@@ -20,8 +20,7 @@ type LastFmClient struct {
 func NewLastFmClientFromHTTP(httpClient *http.Client) *LastFmClient {
 	config := &config.LastFmConfig{}
 	config.Init()
-	client := &LastFmClient{http: httpClient, config: *config}
-	return client
+	return &LastFmClient{http: httpClient, config: *config}
 }
 
 func validateTopAlbumsInput(c LastFmClient, user string) error {
@@ -65,6 +64,5 @@ func (c LastFmClient) GetTopAlbumsContext(ctx context.Context, tf timeframe.Time
 	if err != nil {
 		return nil, err
 	}
-
 	return res, nil
 }

@@ -5,8 +5,6 @@ import "fmt"
 
 // TimeFrame identifies a listening period. Its String method returns the
 // corresponding Last.fm API value, such as "7day". The zero value is Week.
-//
-//go:generate stringer -type=TimeFrame -linecomment
 type TimeFrame int
 
 const (
@@ -24,22 +22,25 @@ const (
 	Overall // overall
 )
 
-var timeFrameMap = func() map[string]TimeFrame {
-	periods := make(map[string]TimeFrame)
-	for _, period := range Values() {
-		periods[period.String()] = period
+var names = [...]string{Week: "7day", Month: "1month", ThreeMonth: "3month", SixMonth: "6month", Year: "12month", Overall: "overall"}
+
+// String returns the Last.fm API value, or TimeFrame(n) for an unknown value.
+func (t TimeFrame) String() string {
+	if t < 0 || int(t) >= len(names) {
+		return fmt.Sprintf("TimeFrame(%d)", t)
 	}
-	return periods
-}()
+	return names[t]
+}
 
 // ParseString parses a case-sensitive Last.fm period: 7day, 1month, 3month,
 // 6month, 12month, or overall. It returns an error for any other value.
 func ParseString(str string) (TimeFrame, error) {
-	t, ok := timeFrameMap[str]
-	if !ok {
-		return t, fmt.Errorf("%s invaild string", str)
+	for t, name := range names {
+		if name == str {
+			return TimeFrame(t), nil
+		}
 	}
-	return t, nil
+	return 0, fmt.Errorf("%s invaild string", str)
 }
 
 // Values returns the supported listening periods in declaration order.
