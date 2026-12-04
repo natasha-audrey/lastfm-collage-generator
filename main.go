@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"natasha-audrey/lastfm-collage-generator/pkg/clients"
 	"natasha-audrey/lastfm-collage-generator/pkg/flags"
@@ -16,7 +15,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"syscall"
 )
 
@@ -28,32 +26,9 @@ func generateCollage(f *flags.Flags) error {
 }
 
 func generateCollageContext(ctx context.Context, f *flags.Flags) error {
-	client := clients.NewLastFmClientFromHTTP(&http.Client{})
-	done := logging.Stage(ctx, "lastfm_fetch")
-	res, err := client.GetTopAlbumsContext(ctx, f.Time, f.User)
-	done()
+	albums, err := workers.FetchAlbums(ctx, clients.NewLastFmClientFromHTTP(&http.Client{}), f.Time, f.User)
 	if err != nil {
-		return logging.Failure("upstream_error", err)
-	}
-	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusBadRequest && res.StatusCode != http.StatusNotFound {
-		res.Body.Close()
-		return logging.Failure("upstream_error", fmt.Errorf("Last.fm HTTP status %d", res.StatusCode))
-	}
-	done = logging.Stage(ctx, "album_parsing")
-	albums, err := workers.Albums{}.Parse(res)
-	done()
-	if err != nil {
-		var api *workers.APIError
-		if errors.As(err, &api) && api.Code == 6 && strings.EqualFold(strings.TrimSpace(api.Message), "User not found") {
-			return logging.Failure("user_not_found", err)
-		}
-		return logging.Failure("upstream_error", err)
-	}
-	if res.StatusCode != http.StatusOK {
-		return logging.Failure("upstream_error", fmt.Errorf("Last.fm HTTP status %d", res.StatusCode))
-	}
-	if len(albums) == 0 {
-		return logging.Failure("no_albums", errors.New("no albums for this listening period"))
+		return err
 	}
 	_, err = (workers.Collage{}).MakeCollageContext(ctx, albums, f.Size, f.Path)
 	return err

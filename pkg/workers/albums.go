@@ -2,12 +2,19 @@
 package workers
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
+	"natasha-audrey/lastfm-collage-generator/pkg/clients"
+	"natasha-audrey/lastfm-collage-generator/pkg/config/timeframe"
+	"natasha-audrey/lastfm-collage-generator/pkg/logging"
 	"natasha-audrey/lastfm-collage-generator/pkg/model"
 	"net/http"
 	"path"
 	"regexp"
+	"strings"
 )
 
 // APIError is an error reported by Last.fm.
@@ -60,6 +67,38 @@ func (a Albums) Parse(res *http.Response) ([]model.Album, error) {
 		album.LocalImage = "./generated/" + artist + "_" + name
 
 		albums = append(albums, album)
+	}
+	return albums, nil
+}
+
+// FetchAlbums retrieves and parses listening data, classifying failures for callers.
+// It closes the response body and records fetch and parsing stages.
+func FetchAlbums(ctx context.Context, client *clients.LastFmClient, period timeframe.TimeFrame, user string) ([]model.Album, error) {
+	done := logging.Stage(ctx, "lastfm_fetch")
+	res, err := client.GetTopAlbumsContext(ctx, period, user)
+	done()
+	if err != nil {
+		return nil, logging.Failure("upstream_error", err)
+	}
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusBadRequest && res.StatusCode != http.StatusNotFound {
+		res.Body.Close()
+		return nil, logging.Failure("upstream_error", fmt.Errorf("Last.fm HTTP status %d", res.StatusCode))
+	}
+	done = logging.Stage(ctx, "album_parsing")
+	albums, err := Albums{}.Parse(res)
+	done()
+	if err != nil {
+		var api *APIError
+		if errors.As(err, &api) && api.Code == 6 && strings.EqualFold(strings.TrimSpace(api.Message), "User not found") {
+			return nil, logging.Failure("user_not_found", err)
+		}
+		return nil, logging.Failure("upstream_error", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, logging.Failure("upstream_error", fmt.Errorf("Last.fm HTTP status %d", res.StatusCode))
+	}
+	if len(albums) == 0 {
+		return nil, logging.Failure("no_albums", errors.New("no albums for this listening period"))
 	}
 	return albums, nil
 }

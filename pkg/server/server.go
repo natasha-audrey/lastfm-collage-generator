@@ -9,13 +9,13 @@ import (
 	"fmt"
 	"image/png"
 	"log/slog"
+	"natasha-audrey/lastfm-collage-generator/pkg/clients"
 	"net"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
-	"natasha-audrey/lastfm-collage-generator/pkg/clients"
 	"natasha-audrey/lastfm-collage-generator/pkg/config/timeframe"
 	"natasha-audrey/lastfm-collage-generator/pkg/logging"
 	"natasha-audrey/lastfm-collage-generator/pkg/workers"
@@ -162,39 +162,23 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func generator(client *http.Client) generateFunc {
 	lastfm := clients.NewLastFmClientFromHTTP(client)
 	return func(ctx context.Context, opts options) ([]byte, error) {
-		upstream := &apiError{502, "upstream_error", "could not retrieve Last.fm data"}
-		done := logging.Stage(ctx, "lastfm_fetch")
-		response, err := lastfm.GetTopAlbumsContext(ctx, opts.period, opts.user)
-		done()
+		albums, err := workers.FetchAlbums(ctx, lastfm, opts.period, opts.user)
 		if err != nil {
-			return nil, errors.Join(upstream, err)
-		}
-		if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusBadRequest && response.StatusCode != http.StatusNotFound {
-			response.Body.Close()
-			return nil, errors.Join(upstream, fmt.Errorf("Last.fm HTTP status %d", response.StatusCode))
-		}
-		done = logging.Stage(ctx, "album_parsing")
-		albums, err := (workers.Albums{}).Parse(response)
-		done()
-		if err != nil {
-			var api *workers.APIError
-			if errors.As(err, &api) && api.Code == 6 && strings.EqualFold(strings.TrimSpace(api.Message), "User not found") {
+			switch logging.Outcome(err) {
+			case "user_not_found":
 				return nil, &apiError{404, "user_not_found", "Last.fm user not found"}
+			case "no_albums":
+				return nil, &apiError{422, "no_albums", "no albums for this listening period"}
+			default:
+				return nil, errors.Join(&apiError{502, "upstream_error", "could not retrieve Last.fm data"}, err)
 			}
-			return nil, errors.Join(upstream, err)
-		}
-		if response.StatusCode != http.StatusOK {
-			return nil, errors.Join(upstream, fmt.Errorf("Last.fm HTTP status %d", response.StatusCode))
-		}
-		if len(albums) == 0 {
-			return nil, &apiError{422, "no_albums", "no albums for this listening period"}
 		}
 		img, err := workers.Render(ctx, client, albums, opts.size)
 		if err != nil {
 			return nil, err
 		}
 		var buf bytes.Buffer
-		done = logging.Stage(ctx, "png_writing")
+		done := logging.Stage(ctx, "png_writing")
 		err = png.Encode(&buf, img)
 		done()
 		if err != nil {
